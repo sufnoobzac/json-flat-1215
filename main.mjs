@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 
 const inDir = process.env.MAKEFUN_INPUT_DIR || '/input';
 const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
-const name = readdirSync(inDir)[0];
-const data = JSON.parse(readFileSync(join(inDir, name), 'utf8'));
+const inName = readdirSync(inDir)[0];
+const data = JSON.parse(readFileSync(inDir + '/' + inName, 'utf8'));
 
 const colSet = Object.create(null);
 const pathCache = new Map();
+const rowCells = new Array(data.length);
 
 function pathOf(pre, key) {
   if (!pre) return key;
@@ -18,18 +18,31 @@ function pathOf(pre, key) {
   return p;
 }
 
-function collect(o, pre) {
+function walk(o, pre, cells) {
   const keys = Object.keys(o);
   for (let k = 0; k < keys.length; k++) {
-    const path = pathOf(pre, keys[k]);
-    const v = o[keys[k]];
+    const key = keys[k];
+    const path = pathOf(pre, key);
+    const v = o[key];
     if (v !== null && typeof v === 'object') {
-      if (Array.isArray(v)) colSet[path] = 1;
-      else collect(v, path);
-    } else colSet[path] = 1;
+      if (Array.isArray(v)) {
+        colSet[path] = 1;
+        cells.push(path, JSON.stringify(v));
+      } else walk(v, path, cells);
+    } else {
+      colSet[path] = 1;
+      if (v === null || v === '') continue;
+      if (typeof v === 'string') cells.push(path, v);
+      else if (typeof v === 'boolean') cells.push(path, v ? 'true' : 'false');
+      else cells.push(path, JSON.stringify(v));
+    }
   }
 }
-for (let r = 0; r < data.length; r++) collect(data[r], '');
+for (let r = 0; r < data.length; r++) {
+  const cells = [];
+  walk(data[r], '', cells);
+  rowCells[r] = cells;
+}
 
 const cols = Object.keys(colSet).sort();
 const ncols = cols.length;
@@ -41,33 +54,18 @@ function csvEscape(s) {
   return '"' + s.replaceAll('"', '""') + '"';
 }
 
-const lines = new Array(data.length + 1);
-if (ncols === 0) lines[0] = '';
+const parts = new Array(data.length + 1);
+if (ncols === 0) parts[0] = '';
 else {
-  const hp = new Array(ncols);
-  for (let c = 0; c < ncols; c++) hp[c] = csvEscape(cols[c]);
-  lines[0] = hp.join(',');
+  let h = csvEscape(cols[0]);
+  for (let c = 1; c < ncols; c++) h += ',' + csvEscape(cols[c]);
+  parts[0] = h;
 }
 const slots = new Array(ncols);
-function fill(o, pre) {
-  const keys = Object.keys(o);
-  for (let k = 0; k < keys.length; k++) {
-    const key = keys[k];
-    const path = pathOf(pre, key);
-    const v = o[key];
-    if (v !== null && typeof v === 'object') {
-      if (Array.isArray(v)) slots[idx[path]] = csvEscape(JSON.stringify(v));
-      else fill(v, path);
-    } else if (v === null || v === '') {
-      // empty cell, slot already ''
-    } else if (typeof v === 'string') slots[idx[path]] = csvEscape(v);
-    else if (typeof v === 'boolean') slots[idx[path]] = v ? 'true' : 'false';
-    else slots[idx[path]] = JSON.stringify(v);
-  }
-}
-for (let r = 0; r < data.length; r++) {
+for (let r = 0; r < rowCells.length; r++) {
   if (ncols) slots.fill('');
-  fill(data[r], '');
-  lines[r + 1] = ncols === 0 ? '' : slots.join(',');
+  const cell = rowCells[r];
+  for (let j = 0; j < cell.length; j += 2) slots[idx[cell[j]]] = csvEscape(cell[j + 1]);
+  parts[r + 1] = ncols === 0 ? '' : slots.join(',');
 }
-writeFileSync(join(outDir, name.slice(0, -3) + '.out'), lines.join('\n') + '\n');
+writeFileSync(outDir + '/' + inName.slice(0, -3) + '.out', parts.join('\n') + '\n');

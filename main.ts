@@ -1,2 +1,2 @@
-// One JSON array of rows in, one dotted-column CSV file out.
-await import("./main.mjs");
+// Flatten one JSON array of objects to dotted-column CSV per case.
+await import('./main.mjs');
